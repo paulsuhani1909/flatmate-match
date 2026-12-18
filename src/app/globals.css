@@ -1,0 +1,9 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-signal: #E30613;
+}
+
+body {
+  font-family: var(--font-archivo), system-ui, sans-serif;
+}
