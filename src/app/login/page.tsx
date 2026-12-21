@@ -29,7 +29,7 @@ export default function Login() {
       setMsg(error.message);
       return;
     }
-    router.push("/profile");
+    router.push("/discover");
   }
 
   return (
