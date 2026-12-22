@@ -5,7 +5,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { compat, type Prof } from "@/lib/compat";
 
-type Msg = { id: number; sender: string; body: string; created_at: string };
+type Msg = { id: number; sender: string; body: string; created_at: string; read_at: string | null };
 type Step = { user_id: string; met: boolean };
 type Panel = "" | "unmatch" | "block" | "report";
 
@@ -26,7 +26,12 @@ export default function Chat() {
   const [panel, setPanel] = useState<Panel>("");
   const [reason, setReason] = useState("");
   const [ready, setReady] = useState(false);
+  const meId = me?.id;
   const bottom = useRef<HTMLDivElement>(null);
+  const chRef = useRef<ReturnType<typeof sb.channel> | null>(null);
+  const lastTyping = useRef(0);
+  const typingTimer = useRef<number | undefined>(undefined);
+  const [typing, setTyping] = useState(false);
 
   const loadSteps = useCallback(async () => {
     const { data } = await sb.from("match_steps").select("user_id, met").eq("match_id", id);
@@ -65,13 +70,31 @@ export default function Chat() {
       .channel(`chat-${id}`)
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: `match_id=eq.${id}` },
         (e) => setMsgs((cur) => (cur.some((x) => x.id === (e.new as Msg).id) ? cur : [...cur, e.new as Msg])))
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "messages", filter: `match_id=eq.${id}` },
+        (e) => setMsgs((cur) => cur.map((x) => (x.id === (e.new as Msg).id ? { ...x, ...(e.new as Msg) } : x))))
       .on("postgres_changes", { event: "*", schema: "public", table: "match_steps", filter: `match_id=eq.${id}` },
         () => loadSteps())
+      .on("broadcast", { event: "typing" }, (e) => {
+        if ((e.payload as { uid?: string }).uid === meId) return;
+        setTyping(true);
+        window.clearTimeout(typingTimer.current);
+        typingTimer.current = window.setTimeout(() => setTyping(false), 3000);
+      })
       .subscribe();
+    chRef.current = ch;
     return () => {
+      chRef.current = null;
       sb.removeChannel(ch);
     };
-  }, [sb, id, ready, loadSteps]);
+  }, [sb, id, ready, meId, loadSteps]);
+
+  useEffect(() => {
+    if (!ready || !meId) return;
+    if (msgs.some((m) => m.sender !== meId && !m.read_at)) {
+      sb.from("messages").update({ read_at: new Date().toISOString() })
+        .eq("match_id", id).neq("sender", meId).is("read_at", null).then(() => {});
+    }
+  }, [sb, id, ready, meId, msgs]);
 
   useEffect(() => {
     bottom.current?.scrollIntoView({ block: "end" });
@@ -138,6 +161,7 @@ export default function Chat() {
 
   const c = compat(me, p);
   const mine = msgs.filter((m) => m.sender === me.id).length;
+  const lastMineId = [...msgs].reverse().find((m) => m.sender === me.id)?.id;
   const s1 = mine >= 3;
   const s2 = me.id_verified && p.id_verified;
   const metMe = steps.find((s) => s.user_id === me.id)?.met ?? false;
@@ -209,10 +233,12 @@ export default function Chat() {
           <div key={m.id} className="border-t border-black py-1.5">
             <div className={`text-[11px] font-extrabold tracking-wider ${m.sender === me.id ? "text-signal" : ""}`}>
               {m.sender === me.id ? "YOU" : p.name.toUpperCase()}
+              {m.sender === me.id && m.id === lastMineId && m.read_at ? <span className="ml-2 text-black">SEEN</span> : null}
             </div>
             <p className="text-[15px]">{m.body}</p>
           </div>
         ))}
+          {typing && <p className="border-t border-black py-1.5 text-[11px] font-extrabold tracking-wider">{p.name.toUpperCase()} IS TYPING...</p>}
         <div ref={bottom} />
       </div>
 
@@ -222,7 +248,15 @@ export default function Chat() {
         ))}
       </div>
       <form onSubmit={(e) => { e.preventDefault(); send(text); }} className="mt-2 flex gap-2">
-        <input value={text} onChange={(e) => setText(e.target.value)} maxLength={1000} aria-label="Message"
+        <input value={text} maxLength={1000} aria-label="Message"
+          onChange={(e) => {
+            setText(e.target.value);
+            const now = Date.now();
+            if (now - lastTyping.current > 1500) {
+              lastTyping.current = now;
+              chRef.current?.send({ type: "broadcast", event: "typing", payload: { uid: me.id } });
+            }
+          }}
           placeholder="WRITE A MESSAGE"
           className="flex-1 border-0 border-b-2 border-black bg-transparent py-2 text-[15px] font-semibold placeholder:text-neutral-500 focus:border-signal focus:outline-none" />
         <button className={`${small} bg-black text-white`}>SEND</button>

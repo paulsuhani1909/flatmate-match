@@ -12,6 +12,7 @@ export type Prof = {
   smoking: number;
   pets: number;
   photo_url: string | null;
+  photos: string[];
   id_verified: boolean;
 };
 

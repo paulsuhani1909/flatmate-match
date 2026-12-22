@@ -1,41 +1,75 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { compat, type Prof } from "@/lib/compat";
 
-type Row = { id: string; p: Prof; score: number };
+type Row = { id: string; p: Prof; score: number; last: string; at: string; unread: number };
+type M = { match_id: string; sender: string; body: string; created_at: string; read_at: string | null };
 
 export default function Matches() {
   const router = useRouter();
+  const sb = useMemo(() => createClient(), []);
   const [rows, setRows] = useState<Row[]>([]);
   const [ready, setReady] = useState(false);
+  const [uid, setUid] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    const { data: u } = await sb.auth.getUser();
+    if (!u.user) return router.push("/login");
+    const me = u.user.id;
+    setUid(me);
+    const { data: mine } = await sb.from("profiles").select("*").eq("id", me).maybeSingle();
+    if (!mine) return router.push("/profile");
+    const { data: ms } = await sb.from("matches").select("*").or(`user_a.eq.${me},user_b.eq.${me}`);
+    const list = ms ?? [];
+    const ids = list.map((m: { user_a: string; user_b: string }) => (m.user_a === me ? m.user_b : m.user_a));
+    const mids = list.map((m: { id: string }) => m.id);
+    const [{ data: ps }, { data: msgs }] = await Promise.all([
+      ids.length ? sb.from("profiles").select("*").in("id", ids) : Promise.resolve({ data: [] }),
+      mids.length
+        ? sb.from("messages").select("match_id, sender, body, created_at, read_at").in("match_id", mids)
+            .order("created_at", { ascending: false }).limit(400)
+        : Promise.resolve({ data: [] }),
+    ]);
+    const all = (msgs ?? []) as M[];
+    const out: Row[] = [];
+    for (const m of list) {
+      const oid = m.user_a === me ? m.user_b : m.user_a;
+      const p = (ps ?? []).find((x: Prof) => x.id === oid) as Prof | undefined;
+      if (!p) continue;
+      const mine_ = all.filter((x) => x.match_id === m.id);
+      const last = mine_[0];
+      out.push({
+        id: m.id, p, score: compat(mine as Prof, p).score,
+        last: last ? `${last.sender === me ? "You: " : ""}${last.body}` : "Say hello to start.",
+        at: last?.created_at ?? m.created_at,
+        unread: mine_.filter((x) => x.sender !== me && !x.read_at).length,
+      });
+    }
+    out.sort((a, b) => b.at.localeCompare(a.at));
+    setRows(out);
+    setReady(true);
+  }, [sb, router]);
 
   useEffect(() => {
-    (async () => {
-      const sb = createClient();
-      const { data: u } = await sb.auth.getUser();
-      if (!u.user) return router.push("/login");
-      const uid = u.user.id;
-      const { data: mine } = await sb.from("profiles").select("*").eq("id", uid).maybeSingle();
-      if (!mine) return router.push("/profile");
-      const { data: ms } = await sb
-        .from("matches").select("*").or(`user_a.eq.${uid},user_b.eq.${uid}`)
-        .order("created_at", { ascending: false });
-      const list = ms ?? [];
-      const ids = list.map((m: { user_a: string; user_b: string }) => (m.user_a === uid ? m.user_b : m.user_a));
-      const { data: ps } = ids.length ? await sb.from("profiles").select("*").in("id", ids) : { data: [] };
-      const out: Row[] = [];
-      for (const m of list) {
-        const oid = m.user_a === uid ? m.user_b : m.user_a;
-        const p = (ps ?? []).find((x: Prof) => x.id === oid) as Prof | undefined;
-        if (p) out.push({ id: m.id, p, score: compat(mine as Prof, p).score });
-      }
-      setRows(out);
-      setReady(true);
-    })();
-  }, [router]);
+    const t = setTimeout(load, 0);
+    return () => clearTimeout(t);
+  }, [load]);
+
+  useEffect(() => {
+    if (!uid) return;
+    const ch = sb
+      .channel("matches-list")
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages" }, () => load())
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "messages" }, () => load())
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "matches" }, () => load())
+      .subscribe();
+    return () => {
+      sb.removeChannel(ch);
+    };
+  }, [sb, uid, load]);
 
   if (!ready) return <main className="p-5 font-bold">Loading...</main>;
 
@@ -49,13 +83,14 @@ export default function Matches() {
       {rows.length === 0 ? (
         <p className="mt-4 text-[15px]">No matches yet. Like someone in Discover who likes you back.</p>
       ) : (
-        rows.map((r, i) => (
+        rows.map((r) => (
           <Link key={r.id} href={`/matches/${r.id}`}
             className="flex items-center gap-3 border-t border-black py-3.5 focus-visible:outline-2 focus-visible:outline-signal">
-            <span className="w-8 text-sm font-extrabold text-signal">{String(i + 1).padStart(2, "0")}</span>
-            <div className="flex-1">
-              <div className="text-2xl font-extrabold leading-none">{r.p.name}, {r.p.age}</div>
-              <div className="mt-1 text-xs font-bold tracking-wider">{r.p.area.toUpperCase()}</div>
+            <span aria-label={r.unread ? `${r.unread} unread` : "no unread messages"}
+              className={`h-3 w-3 flex-none rounded-full ${r.unread ? "bg-signal" : "border border-black"}`} />
+            <div className="min-w-0 flex-1">
+              <div className={`text-2xl leading-none ${r.unread ? "font-extrabold" : "font-bold"}`}>{r.p.name}, {r.p.age}</div>
+              <div className="mt-1 truncate text-sm">{r.last}</div>
             </div>
             <div className="text-[40px] font-extrabold leading-none tracking-tighter">{r.score}</div>
           </Link>
