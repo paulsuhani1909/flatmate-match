@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
-import { compat, type Prof } from "@/lib/compat";
+import { compat, type Listing, type Prof } from "@/lib/compat";
 
 type Row = { id: string; p: Prof; score: number; last: string; at: string; unread: number };
 type M = { match_id: string; sender: string; body: string; created_at: string; read_at: string | null };
@@ -34,15 +34,22 @@ export default function Matches() {
         : Promise.resolve({ data: [] }),
     ]);
     const all = (msgs ?? []) as M[];
+    const { data: ls } = await sb.from("listings").select("*").in("owner", [me, ...ids]).eq("active", true);
+    const withRoom = (x: Prof): Prof => ({
+      ...x,
+      listing: x.mode === "have_room" ? (((ls ?? []) as Listing[]).find((l) => l.owner === x.id) ?? null) : null,
+    });
+    const meP = withRoom(mine as Prof);
     const out: Row[] = [];
     for (const m of list) {
       const oid = m.user_a === me ? m.user_b : m.user_a;
-      const p = (ps ?? []).find((x: Prof) => x.id === oid) as Prof | undefined;
-      if (!p) continue;
+      const found = (ps ?? []).find((x: Prof) => x.id === oid) as Prof | undefined;
+      if (!found) continue;
+      const p = withRoom(found);
       const mine_ = all.filter((x) => x.match_id === m.id);
       const last = mine_[0];
       out.push({
-        id: m.id, p, score: compat(mine as Prof, p).score,
+        id: m.id, p, score: compat(meP, p).score,
         last: last ? `${last.sender === me ? "You: " : ""}${last.body}` : "Say hello to start.",
         at: last?.created_at ?? m.created_at,
         unread: mine_.filter((x) => x.sender !== me && !x.read_at).length,

@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
-import { compat, type Prof } from "@/lib/compat";
+import { compat, rangeOf, type Listing, type Mode, type Prof } from "@/lib/compat";
 
 const ring = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal";
 const inp = "w-full border-0 border-b-2 border-black bg-transparent py-2 text-sm font-semibold placeholder:text-neutral-500 focus:border-signal focus:outline-none";
@@ -12,11 +12,14 @@ type Filters = { min: string; max: string; area: string; noSmoke: boolean; noPet
 const F0: Filters = { min: "", max: "", area: "", noSmoke: false, noPets: false, verified: false, minScore: 0 };
 const urlsOf = (p: Prof) => (p.photos?.length ? p.photos : p.photo_url ? [p.photo_url] : []);
 
-function Gallery({ urls, name }: { urls: string[]; name: string }) {
+// Room seekers see room owners and the other way round; flat-together people are open to all
+const sees = (mine: Mode, theirs: Mode) => mine !== theirs || mine === "flatshare";
+
+function Gallery({ urls, name, size = "h-[170px] w-[140px]" }: { urls: string[]; name: string; size?: string }) {
   const [i, setI] = useState(0);
   const n = urls.length;
   return (
-    <div className="relative grid h-[170px] w-[140px] flex-none select-none place-items-center overflow-hidden bg-neutral-200 text-[80px] font-extrabold">
+    <div className={`${size} relative grid flex-none select-none place-items-center overflow-hidden bg-neutral-200 text-[80px] font-extrabold`}>
       {n ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img src={urls[i]} alt={`${name}’s photo ${i + 1}`} draggable={false} className="h-full w-full object-cover" />
@@ -55,19 +58,24 @@ export default function Discover() {
       if (!u.user) return router.push("/login");
       const { data: mine } = await sb.from("profiles").select("*").eq("id", u.user.id).maybeSingle();
       if (!mine) return router.push("/profile");
-      const [all, seen, hid] = await Promise.all([
+      const [all, seen, hid, ls] = await Promise.all([
         sb.from("profiles").select("*").neq("id", u.user.id),
         sb.from("swipes").select("target").eq("swiper", u.user.id),
         sb.rpc("hidden_ids"),
+        sb.from("listings").select("*").eq("active", true),
       ]);
       const skip = new Set<string>([
         ...(seen.data ?? []).map((s: { target: string }) => s.target),
         ...((hid.data ?? []) as string[]),
       ]);
+      const rooms = new Map(((ls.data ?? []) as Listing[]).map((l) => [l.owner, l]));
+      const withRoom = (x: Prof): Prof => ({ ...x, listing: x.mode === "have_room" ? (rooms.get(x.id) ?? null) : null });
+      const meP = withRoom(mine as Prof);
       const list = ((all.data ?? []) as Prof[])
-        .filter((p) => !skip.has(p.id))
-        .sort((a, b) => compat(mine as Prof, b).score - compat(mine as Prof, a).score);
-      setMe(mine as Prof);
+        .map(withRoom)
+        .filter((p) => !skip.has(p.id) && sees(meP.mode, p.mode))
+        .sort((a, b) => compat(meP, b).score - compat(meP, a).score);
+      setMe(meP);
       setDeck(list);
       setReady(true);
     })();
@@ -78,8 +86,9 @@ export default function Discover() {
     const min = fl.min ? Number(fl.min) : null;
     const max = fl.max ? Number(fl.max) : null;
     return deck.filter((p) => {
-      if (min !== null && p.budget_max < min) return false;
-      if (max !== null && p.budget_min > max) return false;
+      const [lo, hi] = rangeOf(p);
+      if (min !== null && hi < min) return false;
+      if (max !== null && lo > max) return false;
       if (fl.area && !p.area.toLowerCase().includes(fl.area.trim().toLowerCase())) return false;
       if (fl.noSmoke && p.smoking === 2) return false;
       if (fl.noPets && p.pets === 2) return false;
@@ -229,6 +238,23 @@ export default function Discover() {
                 <p className="mt-2 text-[13px]">{p.role}<br />{p.area}<br />{p.id_verified ? "ID verified" : "ID not verified"}</p>
               </div>
             </div>
+            {p.listing && (
+              <div className="border-2 border-black p-3">
+                <div className="text-xs font-extrabold tracking-wider text-signal">THE ROOM</div>
+                <div className="text-xl font-extrabold leading-tight">{p.listing.title}</div>
+                <p className="text-sm font-bold">
+                  {p.listing.rent}/month{p.listing.deposit ? `, deposit ${p.listing.deposit}` : ""}
+                  {p.listing.available_from ? `, from ${p.listing.available_from}` : ""}
+                </p>
+                <p className="text-sm">{[p.listing.furnished && "Furnished", p.listing.bills_included && "Bills included"].filter(Boolean).join(", ")}</p>
+                {p.listing.description && <p className="mt-1 text-sm">{p.listing.description}</p>}
+                {p.listing.photos.length > 0 && (
+                  <div className="mt-2">
+                    <Gallery key={`room-${p.id}`} urls={p.listing.photos} name="Room" size="h-[150px] w-full" />
+                  </div>
+                )}
+              </div>
+            )}
             {p.bio && <p className="text-[15px]">“{p.bio}”</p>}
             <ul>
               {c.lines.map((l) => (

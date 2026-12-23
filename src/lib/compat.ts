@@ -1,3 +1,17 @@
+export type Listing = {
+  owner: string;
+  title: string;
+  rent: number;
+  deposit: number | null;
+  available_from: string | null;
+  furnished: boolean;
+  bills_included: boolean;
+  description: string | null;
+  photos: string[];
+};
+
+export type Mode = "need_room" | "have_room" | "flatshare";
+
 export type Prof = {
   id: string;
   name: string;
@@ -13,6 +27,8 @@ export type Prof = {
   pets: number;
   photo_url: string | null;
   photos: string[];
+  mode: Mode;
+  listing?: Listing | null;
   id_verified: boolean;
 };
 
@@ -27,6 +43,10 @@ export const LABELS: Record<K, string[]> = {
 
 const cap = (k: string) => k[0].toUpperCase() + k.slice(1);
 
+// Someone offering a room is compared by its rent, everyone else by their budget
+export const rangeOf = (x: Prof): [number, number] =>
+  x.mode === "have_room" && x.listing ? [x.listing.rent, x.listing.rent] : [x.budget_min, x.budget_max];
+
 export function compat(me: Prof, p: Prof) {
   const d = (a: number, b: number) => Math.abs(a - b);
   const sc = {
@@ -35,8 +55,10 @@ export function compat(me: Prof, p: Prof) {
     smoking: [100, 60, 15][d(me.smoking, p.smoking)],
     pets: me.pets + p.pets === 2 && me.pets !== 1 ? 15 : me.pets === p.pets ? 100 : 80,
   };
-  const overlap = Math.min(me.budget_max, p.budget_max) - Math.max(me.budget_min, p.budget_min);
-  const mid = (me.budget_min + me.budget_max + p.budget_min + p.budget_max) / 4;
+  const [a0, a1] = rangeOf(me);
+  const [b0, b1] = rangeOf(p);
+  const overlap = Math.min(a1, b1) - Math.max(a0, b0);
+  const mid = (a0 + a1 + b0 + b1) / 4 || 1;
   const budget = overlap >= 0 ? 100 : Math.max(0, 100 + (overlap / mid) * 300);
   const sameArea = me.area.trim().toLowerCase() === p.area.trim().toLowerCase();
   const score = Math.round(

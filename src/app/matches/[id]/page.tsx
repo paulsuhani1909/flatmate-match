@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
-import { compat, type Prof } from "@/lib/compat";
+import { compat, type Listing, type Prof } from "@/lib/compat";
 
 type Msg = { id: number; sender: string; body: string; created_at: string; read_at: string | null };
 type Step = { user_id: string; met: boolean };
@@ -39,9 +39,14 @@ export default function Chat() {
   }, [sb, id]);
 
   const loadProfiles = useCallback(async (a: string, b: string) => {
-    const { data } = await sb.from("profiles").select("*").in("id", [a, b]);
-    const rows = (data ?? []) as Prof[];
-    return rows;
+    const [{ data }, { data: ls }] = await Promise.all([
+      sb.from("profiles").select("*").in("id", [a, b]),
+      sb.from("listings").select("*").in("owner", [a, b]).eq("active", true),
+    ]);
+    return ((data ?? []) as Prof[]).map((r) => ({
+      ...r,
+      listing: r.mode === "have_room" ? (((ls ?? []) as Listing[]).find((l) => l.owner === r.id) ?? null) : null,
+    }));
   }, [sb]);
 
   useEffect(() => {
@@ -189,6 +194,12 @@ export default function Chat() {
         <h1 className="text-[40px] font-extrabold leading-none tracking-tight">{p.name}, {p.age}</h1>
         <span className="text-xs font-extrabold tracking-wider text-signal">{c.score} {c.verdict.toUpperCase()}</span>
       </div>
+
+      {[me, p].map((x) => x.listing && (
+        <p key={x.id} className="mt-1 text-xs font-bold tracking-wider">
+          {x.id === me.id ? "YOUR ROOM" : "THEIR ROOM"}: {x.listing.title.toUpperCase()}, {x.listing.rent}/MONTH
+        </p>
+      ))}
 
       <div className="mt-2 flex gap-2">
         <button className={small} onClick={() => setPanel(panel === "unmatch" ? "" : "unmatch")}>UNMATCH</button>

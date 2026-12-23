@@ -1,8 +1,9 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
-import { LABELS } from "@/lib/compat";
+import { LABELS, type Mode } from "@/lib/compat";
 
 const KEYS = ["sleep", "cleaning", "smoking", "pets"] as const;
 type Key = (typeof KEYS)[number];
@@ -11,16 +12,18 @@ const field =
   "w-full border-0 border-b-2 border-black bg-transparent py-3 text-[15px] font-semibold placeholder:text-neutral-500 focus:border-signal focus:outline-none";
 const ring = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal";
 const MAX_PHOTOS = 4;
+const MODES: [Mode, string][] = [["need_room", "Need a room"], ["have_room", "Have a room"], ["flatshare", "Find a flat together"]];
 
 type Form = {
   name: string; age: string; role: string; bio: string; area: string;
   budget_min: string; budget_max: string;
   sleep: number; cleaning: number; smoking: number; pets: number;
   photos: string[];
+  mode: Mode;
 };
 const blank: Form = {
   name: "", age: "", role: "", bio: "", area: "", budget_min: "", budget_max: "",
-  sleep: 1, cleaning: 1, smoking: 0, pets: 1, photos: [],
+  sleep: 1, cleaning: 1, smoking: 0, pets: 1, photos: [], mode: "flatshare",
 };
 
 export default function Profile() {
@@ -49,6 +52,7 @@ export default function Profile() {
           name: p.name, age: String(p.age ?? ""), role: p.role ?? "", bio: p.bio ?? "", area: p.area,
           budget_min: String(p.budget_min), budget_max: String(p.budget_max),
           sleep: p.sleep, cleaning: p.cleaning, smoking: p.smoking, pets: p.pets,
+          mode: p.mode ?? "flatshare",
           photos: p.photos?.length ? p.photos : p.photo_url ? [p.photo_url] : [],
         });
       }
@@ -89,7 +93,7 @@ export default function Profile() {
       name: f.name.trim(), age: Number(f.age), role: f.role.trim() || null, bio: f.bio.trim() || null,
       area: f.area.trim(), budget_min: min, budget_max: max,
       sleep: f.sleep, cleaning: f.cleaning, smoking: f.smoking, pets: f.pets,
-      photos: f.photos, photo_url: f.photos[0] ?? null,
+      photos: f.photos, photo_url: f.photos[0] ?? null, mode: f.mode,
     };
     const sb = createClient();
     const { error } = exists
@@ -98,7 +102,7 @@ export default function Profile() {
     setBusy(false);
     if (error) return setMsg(error.message);
     setExists(true);
-    router.push("/discover");
+    router.push(f.mode === "have_room" ? "/listing" : "/discover");
   }
 
   async function verify() {
@@ -155,6 +159,20 @@ export default function Profile() {
               );
             })}
           </div>
+        </div>
+        <div>
+          <div className="text-xs font-extrabold tracking-wider">I AM LOOKING TO</div>
+          <div className="mt-1 flex">
+            {MODES.map(([v, label]) => (
+              <button type="button" key={v} onClick={() => setF({ ...f, mode: v })}
+                className={`-ml-0.5 min-h-11 flex-1 border-2 border-black px-1 text-xs font-bold uppercase first:ml-0 ${f.mode === v ? "bg-black text-white" : "bg-white"} ${ring}`}>
+                {label}
+              </button>
+            ))}
+          </div>
+          {exists && f.mode === "have_room" && (
+            <Link href="/listing" className={`mt-2 inline-block text-xs font-extrabold tracking-wider underline ${ring}`}>EDIT MY ROOM LISTING</Link>
+          )}
         </div>
         <div className="flex gap-4">
           <input className={`${field} flex-[3]`} required aria-label="Name" placeholder="NAME" value={f.name}
