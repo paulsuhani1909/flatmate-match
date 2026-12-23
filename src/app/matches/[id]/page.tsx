@@ -201,6 +201,10 @@ export default function Chat() {
         </p>
       ))}
 
+      <Link href={`/matches/${id}/house`} className={`mt-2 block bg-black py-3 text-center text-xs font-extrabold tracking-wider text-white ${ring}`}>
+        SHARED HOUSE CHECKLIST
+      </Link>
+
       <div className="mt-2 flex gap-2">
         <button className={small} onClick={() => setPanel(panel === "unmatch" ? "" : "unmatch")}>UNMATCH</button>
         <button className={small} onClick={() => setPanel(panel === "block" ? "" : "block")}>BLOCK</button>
