@@ -31,6 +31,6 @@ Built with Next.js, Tailwind CSS and Supabase. Swiss grid design.
 
 ## Before real use
 
-- `demo_verify_my_id()` in `20261216000000_phase2.sql` lets anyone mark their own ID verified. It is a demo. Remove it and set `profiles.id_verified` from a verification provider's webhook.
+- ID checks are manual: an admin marks people verified on `/admin`. A verification provider can replace this later.
 - Turn email confirmation back on, set up a custom SMTP sender, and add moderation for the `reports` table.
 - Never commit `.env.local` or the `service_role` key.

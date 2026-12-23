@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 
+type Person = { id: string; name: string; id_verified: boolean };
 type Report = { id: number; reporter: string; reported: string; reason: string; created_at: string };
 const btn = "border-2 border-black px-3 py-2 text-xs font-extrabold tracking-wider focus-visible:outline-2 focus-visible:outline-signal";
 
@@ -13,6 +14,7 @@ export default function Admin() {
   const [bans, setBans] = useState<string[]>([]);
   const [names, setNames] = useState<Record<string, string>>({});
   const [ready, setReady] = useState(false);
+  const [people, setPeople] = useState<Person[]>([]);
   const [confirm, setConfirm] = useState<string | null>(null);
   const [msg, setMsg] = useState("");
 
@@ -26,6 +28,8 @@ export default function Admin() {
     const ids = [...new Set([...rs.flatMap((x) => [x.reporter, x.reported]), ...bs])];
     const { data: ps } = ids.length ? await sb.from("profiles").select("id, name").in("id", ids) : { data: [] };
     setNames(Object.fromEntries((ps ?? []).map((p: { id: string; name: string }) => [p.id, p.name])));
+    const { data: everyone } = await sb.from("profiles").select("id, name, id_verified").order("name");
+    setPeople((everyone ?? []) as Person[]);
     setReports(rs);
     setBans(bs);
     setReady(true);
@@ -71,6 +75,17 @@ export default function Admin() {
             )}
             <button className={btn} onClick={() => run(sb.from("reports").update({ resolved: true }).eq("id", r.id))}>RESOLVE</button>
           </div>
+        </div>
+      ))}
+      <h2 className="mt-6 text-2xl font-extrabold">ID checks.</h2>
+      <p className="mb-1 text-xs">Verify someone only after you’ve seen their ID in person or on a video call. Don’t collect or store copies.</p>
+      {people.map((x) => (
+        <div key={x.id} className="flex items-center justify-between border-t border-black py-2">
+          <span className="font-bold">{x.name}</span>
+          <button className={`${btn} ${x.id_verified ? "bg-black text-white" : ""}`}
+            onClick={() => run(sb.rpc("admin_set_verified", { target: x.id, value: !x.id_verified }))}>
+            {x.id_verified ? "VERIFIED. UNDO" : "MARK VERIFIED"}
+          </button>
         </div>
       ))}
       <h2 className="mt-6 text-2xl font-extrabold">Banned.</h2>

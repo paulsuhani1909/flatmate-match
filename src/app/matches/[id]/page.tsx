@@ -115,21 +115,11 @@ export default function Chat() {
     setText("");
   }
 
-  async function verifyMe() {
-    const { error } = await sb.rpc("demo_verify_my_id");
-    if (error) return setNote(error.message);
-    if (me && p) {
-      const rows = await loadProfiles(me.id, p.id);
-      setMe(rows.find((r) => r.id === me.id) ?? me);
-      setP(rows.find((r) => r.id === p.id) ?? p);
-    }
-  }
-
-  async function refreshThem() {
+  async function checkAgain() {
     if (!me || !p) return;
     const rows = await loadProfiles(me.id, p.id);
+    setMe(rows.find((r) => r.id === me.id) ?? me);
     setP(rows.find((r) => r.id === p.id) ?? p);
-    setNote(p.id_verified ? "" : "Still not verified. Ask them to verify in their profile.");
   }
 
   async function markMet() {
@@ -286,13 +276,12 @@ export default function Chat() {
         </Step>
         <Step n="2" title="Verify IDs" done={s2} locked={!s1}>
           <p>You: {me.id_verified ? "verified" : "not verified"}. {p.name}: {p.id_verified ? "verified" : "not verified"}.</p>
-          {s1 && (
-            <div className="mt-1.5 flex gap-2">
-              {!me.id_verified && <button className={small} onClick={verifyMe}>VERIFY MY ID</button>}
-              {!p.id_verified && <button className={small} onClick={refreshThem}>CHECK THEM AGAIN</button>}
+          {s1 && !s2 && (
+            <div className="mt-1.5">
+              <p className="text-xs">An admin checks IDs in person or on a video call. Ask them to verify you.</p>
+              <button className={`${small} mt-1.5`} onClick={checkAgain}>CHECK AGAIN</button>
             </div>
           )}
-          <p className="mt-1 text-xs">Demo check only. A real ID provider replaces it before launch.</p>
         </Step>
         <Step n="3" title="Meet first" done={s3} locked={!s2}>
           <p>Meet in a public place and see the flat. You: {metMe ? "met" : "not yet"}. {p.name}: {metThem ? "met" : "not yet"}.</p>

@@ -16,6 +16,7 @@ export default function Nav() {
   const router = useRouter();
   const [admin, setAdmin] = useState(false);
 
+  // Re-check on every page change, so it updates after logging in or out
   useEffect(() => {
     createClient().rpc("is_admin").then(({ data }) => setAdmin(data === true));
   }, [path]);

@@ -105,13 +105,6 @@ export default function Profile() {
     router.push(f.mode === "have_room" ? "/listing" : "/discover");
   }
 
-  async function verify() {
-    const { error } = await createClient().rpc("demo_verify_my_id");
-    if (error) return setMsg(error.message);
-    setVerified(true);
-    setMsg("ID marked as verified. This is a demo check only.");
-  }
-
   async function deleteAccount() {
     if (del !== "DELETE" || !uid) return;
     const sb = createClient();
@@ -216,12 +209,7 @@ export default function Profile() {
       {exists && (
         <>
           <div className="mt-4 flex items-center justify-between border-t border-black py-3 text-sm font-bold">
-            <span>ID: {verified ? "VERIFIED (DEMO)" : "NOT VERIFIED"}</span>
-            {!verified && (
-              <button onClick={verify} className={`border-2 border-black px-3 py-2 text-xs font-extrabold tracking-wider ${ring}`}>
-                VERIFY MY ID
-              </button>
-            )}
+            <span>ID: {verified ? "VERIFIED" : "NOT VERIFIED"}</span>
           </div>
           <div className="border-t border-black py-3">
             {!confirmDel ? (
